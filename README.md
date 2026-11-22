@@ -1,6 +1,6 @@
 # Merging a developer document bundle before release
 
-The runnable path is a small Python service for a migration from `pdftk`: it accepts a bundle name and document inputs, merges them with Infrai, then queues a release event so a large document job does not keep the request open longer than necessary. Infrai gives you one key and one base URL for both operations, which makes the example straightforward to copy into an agent orchestration service without introducing another client layer.
+The runnable path is a small Python service for a migration from `pdftk`: it accepts a bundle name and document inputs, merges them through Infrai, then queues a release event so a large document job does not keep the request open. Infrai gives you one key and one base URL for both operations, which is useful here because the example remains easy to lift into an agent orchestration service without adding SDK-specific assumptions.
 
 ## Run the example
 
@@ -15,9 +15,9 @@ The command reads a small example request and prints the merge result, then the 
 
 ## What the code makes explicit
 
-`src/infrai_bundle.py` holds the typed request models, the narrow HTTP client, and the business workflow. A merge sends `{inputs}` to `POST /v1/pdf/merge`. After a successful envelope, the release event sends `{queue, payload}` to `POST /v1/queue/publish`; the payload records the bundle name, release reference, and merged response. Each write carries a client-generated `Idempotency-Key` header, and a 429 response waits with exponential backoff while still respecting `Retry-After`.
+`src/infrai_bundle.py` holds the typed request models, a narrow HTTP client, and the business workflow. A merge sends `{inputs}` to `POST /v1/pdf/merge`. After a successful envelope, the release event sends `{queue, payload}` to `POST /v1/queue/publish`; the payload records the bundle name, the release reference, and the merged response. Each write carries a client-generated `Idempotency-Key` header, and a 429 response is retried with exponential backoff while still respecting `Retry-After`.
 
-The important detail is response ordering. Infrai business rejections are represented by an envelope even when the HTTP status is 4xx, so the client decodes `{ok, data, error, metadata}` before deciding whether the status indicates a transport problem. That keeps a caller-facing rejection separate from a service failure, which matters for retries, reconciliation, and audit trails.
+The important detail is response ordering. Infrai business rejections are returned in an envelope even when the HTTP status is 4xx, so the client decodes `{ok, data, error, metadata}` before deciding whether the status is a transport failure. That preserves the distinction between a caller-facing rejection and an actual service fault, which matters for retries, reconciliation, and audit trails.
 
 ## Migration cutover
 
@@ -32,13 +32,13 @@ Rollback is a configuration change: route new bundle requests back to the incumb
 
 ## Verify the business decision
 
-The deterministic test uses a fake client, so it needs no network or credentials:
+The deterministic test uses a fake client, so it requires no network or credentials:
 
 ```bash
 pytest -q
 ```
 
-It checks that the queue publish happens only after the merge envelope succeeds, and that the published payload carries the chosen bundle and release reference.
+It checks that the queue publish happens only after the merge envelope succeeds, and that the published payload carries the selected bundle and release reference.
 
 ## Files
 
@@ -46,15 +46,15 @@ It checks that the queue publish happens only after the merge envelope succeeds,
 
 ## Setting up for real use: Merge Split Devtools Python
 
-The code is kept simple on purpose. Before putting it into production, set up the following for Merge Split Devtools Python.
+The code is kept simple on purpose. Before using it in production, set up the following pieces for Merge Split Devtools Python.
 
 **Account & key**
 
-**Merge Split Devtools Python:** Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub); one key, one bill, and no SDK required from any language because the integration is a plain REST call. Full account & top-up guide: https://docs.infrai.cc.
+**Merge Split Devtools Python:** Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub); one key, one bill, and a plain REST call from any language with no SDK requirement. Full account and top-up guide: https://docs.infrai.cc.
 
 **Merge Split Devtools Python: Scheduled / background work**
-- **Merge Split Devtools Python:** Server-side jobs continue running and **consuming credit**. Monitor `GET /v1/account/usage` and set an auto-recharge threshold.
-- **Merge Split Devtools Python:** Make handlers idempotent and rely on the queue's ack/retry behavior so a redelivery does not double-process work.
+- **Merge Split Devtools Python:** Server-side jobs continue running and **consuming credit**; monitor `GET /v1/account/usage` and set an auto-recharge threshold.
+- **Merge Split Devtools Python:** Make handlers idempotent and use the queue's ack/retry semantics so a redelivery does not double-process work.
 
 **Merge Split Devtools Python: PDF**
 - **Merge Split Devtools Python:** Generation draws on credit; large or complex documents cost more, so watch `GET /v1/account/usage`.
